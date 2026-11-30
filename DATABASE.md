@@ -1,6 +1,6 @@
 # WeoSnap Database
 
-The database is Supabase Postgres. Schema changes live only in `supabase/migrations/`, written as versioned SQL files. Never change the schema by hand in the dashboard.
+The database is Supabase Postgres. Schema changes live only in `database/migrations/`, written as versioned SQL files. Never change the schema by hand in the dashboard.
 
 ## Principles
 - Every user-owned table has `user_id` and row-level security enabled.
@@ -15,6 +15,7 @@ The database is Supabase Postgres. Schema changes live only in `supabase/migrati
 auth.users ─┬─< profiles (1:1)
             ├─< chats ─< messages
             ├─< projects ─< image_versions (parent_id self-reference)
+            │     (projects also belong to a chat: chats ─< projects)
             ├─< jobs
             └─< usage_events
 ```
@@ -58,6 +59,7 @@ Unique (id, user_id) so child tables can reference both.
 |---|---|---|
 | id | uuid PK | |
 | user_id | uuid not null | |
+| chat_id | uuid not null | composite FK (chat_id, user_id) to chats; the chat that lists this image (decided 2026-11-30) |
 | name | text | |
 | current_version_id | uuid | nullable, composite FK to image_versions |
 | deleted_at | timestamptz | soft delete |
@@ -72,9 +74,11 @@ Unique (id, user_id) so child tables can reference both.
 | parent_id | uuid | self-reference, null for the original upload |
 | operation | text | for example 'upload', 'remove_background', 'filter', 'extend' |
 | params | jsonb | operation parameters (validated) |
-| storage_path | text not null | path in the Storage bucket |
-| width, height | int | |
-| created_at | timestamptz | rows are never updated after insert |
+| storage_path | text not null | path in the Storage bucket; a check requires `users/{user_id}/projects/{project_id}/versions/{id}.<ext>` |
+| mime | text not null | 'image/webp', 'image/png' or 'image/jpeg' |
+| width, height | int not null | |
+| bytes | int not null | stored file size |
+| created_at | timestamptz | rows are never updated after insert (there is no update policy) |
 
 ### jobs
 | Column | Type | Notes |
@@ -111,216 +115,33 @@ Written only by the server with the service role. Users can read their own rows.
 ## Indexes
 
 - `chats (user_id, updated_at desc) where deleted_at is null`
-- `messages (chat_id, created_at)`
-- `projects (user_id, updated_at desc) where deleted_at is null`
-- `image_versions (project_id, created_at)`
-- `image_versions (parent_id)`
-- `jobs (user_id, status)`
-- `jobs (status, created_at) where status = 'queued'` for the worker
+- `messages (chat_id, created_at)`, `messages (chat_id, user_id)`
+- `projects (user_id, updated_at desc) where deleted_at is null`, `projects (chat_id, user_id)`, `projects (user_id)`,
+  `projects (current_version_id, user_id)`
+- `image_versions (project_id, user_id)`, `image_versions (user_id)`, `image_versions (parent_id)`
+- `jobs (user_id, status)`, `jobs (project_id, user_id)`
+- `jobs (created_at) where status = 'queued'` for the worker
 - `usage_events (user_id, created_at)`
 
-## Migration 001: core schema and RLS
+Every foreign key has a covering index, so cascading deletes don't scan whole tables.
 
-```sql
--- Shared trigger for updated_at
-create or replace function public.set_updated_at()
-returns trigger language plpgsql as $$
-begin
-  new.updated_at = now();
-  return new;
-end;
-$$;
+## Migrations
 
--- profiles
-create table public.profiles (
-  id uuid primary key references auth.users(id) on delete cascade,
-  display_name text,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-create trigger profiles_updated before update on public.profiles
-  for each row execute function public.set_updated_at();
+The SQL lives in `database/migrations/`, applied in filename order. Never edit an applied file; add a new one.
 
--- chats
-create table public.chats (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  title text not null default 'New chat',
-  deleted_at timestamptz,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  unique (id, user_id)
-);
-create index chats_user_recent on public.chats (user_id, updated_at desc) where deleted_at is null;
-create trigger chats_updated before update on public.chats
-  for each row execute function public.set_updated_at();
+| File | What it does |
+|---|---|
+| `20261129120000_phase1_core.sql` | profiles (auto-created on sign-up), chats, projects, image_versions, RLS, first storage bucket |
+| `20261129121000_fk_indexes.sql` | covering indexes for every foreign key |
+| `20261130090000_align_with_database_md.sql` | aligns with this document: soft delete, `projects.name`, `profiles.id`, `set_updated_at`, messages, jobs, usage_events, `project-images` bucket and policies |
+| `20261130091000_drop_old_images_bucket.sql` | removes the old bucket's policies (the empty `images` bucket itself must be deleted in the dashboard) |
 
--- messages
-create table public.messages (
-  id uuid primary key default gen_random_uuid(),
-  chat_id uuid not null,
-  user_id uuid not null,
-  role text not null check (role in ('user', 'assistant', 'system')),
-  raw_transcript text,
-  normalized_transcript text,
-  intent jsonb,
-  status text not null default 'pending' check (status in ('pending', 'done', 'rejected', 'failed')),
-  created_at timestamptz not null default now(),
-  foreign key (chat_id, user_id) references public.chats(id, user_id) on delete cascade
-);
-create index messages_chat_order on public.messages (chat_id, created_at);
-
--- projects
-create table public.projects (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  name text not null default 'Untitled',
-  current_version_id uuid,
-  deleted_at timestamptz,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  unique (id, user_id)
-);
-create index projects_user_recent on public.projects (user_id, updated_at desc) where deleted_at is null;
-create trigger projects_updated before update on public.projects
-  for each row execute function public.set_updated_at();
-
--- image_versions
-create table public.image_versions (
-  id uuid primary key default gen_random_uuid(),
-  project_id uuid not null,
-  user_id uuid not null,
-  parent_id uuid references public.image_versions(id) on delete set null,
-  operation text not null,
-  params jsonb not null default '{}'::jsonb,
-  storage_path text not null,
-  width int,
-  height int,
-  created_at timestamptz not null default now(),
-  foreign key (project_id, user_id) references public.projects(id, user_id) on delete cascade,
-  unique (id, user_id)
-);
-create index image_versions_project on public.image_versions (project_id, created_at);
-create index image_versions_parent on public.image_versions (parent_id);
-
--- Now that image_versions exists, link the project's current version
-alter table public.projects
-  add constraint projects_current_version_fk
-  foreign key (current_version_id, user_id)
-  references public.image_versions(id, user_id);
-
--- jobs
-create table public.jobs (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  project_id uuid,
-  type text not null check (type in ('image_generation', 'image_to_3d', 'remove_background', 'extend')),
-  status text not null default 'queued' check (status in ('queued', 'running', 'succeeded', 'failed', 'canceled')),
-  progress int not null default 0 check (progress between 0 and 100),
-  input jsonb not null default '{}'::jsonb,
-  output_version_id uuid,
-  provider text,
-  provider_job_id text,
-  error_code text,
-  cost_estimate_usd numeric(10,4),
-  started_at timestamptz,
-  finished_at timestamptz,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  foreign key (project_id, user_id) references public.projects(id, user_id) on delete set null (project_id)
-);
-create index jobs_user_status on public.jobs (user_id, status);
-create index jobs_queue on public.jobs (created_at) where status = 'queued';
-create trigger jobs_updated before update on public.jobs
-  for each row execute function public.set_updated_at();
-
--- usage_events
-create table public.usage_events (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  kind text not null check (kind in ('stt', 'llm', 'tts', 'image', '3d')),
-  provider text not null,
-  model text not null,
-  tokens_in int,
-  tokens_out int,
-  cost_usd numeric(10,4) not null default 0,
-  created_at timestamptz not null default now()
-);
-create index usage_user_time on public.usage_events (user_id, created_at);
-
--- Row-level security
-alter table public.profiles enable row level security;
-alter table public.chats enable row level security;
-alter table public.messages enable row level security;
-alter table public.projects enable row level security;
-alter table public.image_versions enable row level security;
-alter table public.jobs enable row level security;
-alter table public.usage_events enable row level security;
-
-create policy profiles_own on public.profiles
-  for all using (id = auth.uid()) with check (id = auth.uid());
-
-create policy chats_own on public.chats
-  for all using (user_id = auth.uid()) with check (user_id = auth.uid());
-
-create policy messages_own on public.messages
-  for all using (user_id = auth.uid()) with check (user_id = auth.uid());
-
-create policy projects_own on public.projects
-  for all using (user_id = auth.uid()) with check (user_id = auth.uid());
-
-create policy image_versions_own on public.image_versions
-  for all using (user_id = auth.uid()) with check (user_id = auth.uid());
-
--- Jobs and usage are written only by the server (service role bypasses RLS).
-create policy jobs_read_own on public.jobs
-  for select using (user_id = auth.uid());
-
-create policy usage_read_own on public.usage_events
-  for select using (user_id = auth.uid());
-```
-
-Note: the `jobs` foreign key above uses `on delete set null (project_id)`, which needs Postgres 15 or later. Supabase runs a recent version, but confirm it against your project.
-
-## Migration 002: storage bucket and policies
-
-```sql
-insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values (
-  'project-images',
-  'project-images',
-  false,
-  10485760,  -- 10 MB
-  array['image/png', 'image/jpeg', 'image/webp', 'model/gltf-binary']
-)
-on conflict (id) do nothing;
-
--- Path: users/{user_id}/projects/{project_id}/versions/{version_id}.{ext}
-create policy storage_read_own on storage.objects
-  for select using (
-    bucket_id = 'project-images'
-    and (storage.foldername(name))[1] = 'users'
-    and (storage.foldername(name))[2] = auth.uid()::text
-  );
-
-create policy storage_write_own on storage.objects
-  for insert with check (
-    bucket_id = 'project-images'
-    and (storage.foldername(name))[1] = 'users'
-    and (storage.foldername(name))[2] = auth.uid()::text
-  );
-
-create policy storage_delete_own on storage.objects
-  for delete using (
-    bucket_id = 'project-images'
-    and (storage.foldername(name))[1] = 'users'
-    and (storage.foldername(name))[2] = auth.uid()::text
-  );
-```
-
-Server-side uploads still re-encode images and strip metadata before writing. The bucket limit and MIME list are a second line of defense, not the only one.
-
-Deleting database rows does not delete Storage files. The `delete-user-data` job must remove the user's objects under `users/{user_id}/`.
+Policy rules used everywhere:
+- Policies apply `to authenticated` and use `(select auth.uid())`, so the check runs once per query.
+- profiles, chats, messages, projects: the owner can read and write their own rows.
+- image_versions: the owner can select, insert and delete. There is no update policy, so versions are immutable.
+- jobs, usage_events: the owner can only read. Writes come from the server with the service role.
+- Storage `project-images` (private, 10 MB, PNG/JPEG/WebP/GLB): the owner can read, insert and delete under `users/{their id}/`.
 
 ## Row ownership rules
 
@@ -329,7 +150,7 @@ Deleting database rows does not delete Storage files. The `delete-user-data` job
 | profiles, chats, messages, projects, image_versions | owner | owner (through the app) |
 | jobs | owner | server only (service role) |
 | usage_events | owner | server only (service role) |
-| Storage project-images | owner | owner, through signed upload URLs issued by the server |
+| Storage project-images | owner | owner, through the server: `/api/upload` re-encodes the image, then stores it as the signed-in user |
 
 ## Retention and deletion
 
@@ -340,7 +161,8 @@ Deleting database rows does not delete Storage files. The `delete-user-data` job
 
 ## Testing the policies
 
-Add tests in `supabase/tests/` that run as two different users and confirm:
+`database/tests/rls_isolation.sql` covers the list below and rolls itself back. Run it in the SQL editor and expect `RLS OK`.
+Add tests in `database/tests/` that run as two different users and confirm:
 - user A cannot select, update, or delete user B's chats, messages, projects, or image versions
 - user A cannot insert a message into user B's chat
 - user A cannot read another user's Storage objects

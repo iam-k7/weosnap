@@ -37,18 +37,18 @@ Stack and constraints are defined in PROMPT.md. This document describes how the 
 
 | Component | Location | Responsibility |
 |---|---|---|
-| Auth | `app/(auth)`, `lib/supabase/*` | Sign-in with Google, GitHub, and email. Session cookies. Route protection in middleware, plus server checks. |
-| Chat and history | `app/(app)/chat`, `components/sidebar` | List, rename, soft-delete chats. Show transcripts under each image. |
-| Voice input | `lib/voice/wake-word.ts`, `lib/voice/stt-client.ts` | Wake word detection in the browser. Stream audio to STT with a short-lived token. |
-| Voice pipeline | `server/agent/*` | Normalize, route, parse, validate, confirm, execute, respond (see section 3). |
-| Tools | `server/agent/tools/*` | One module per action. Each has an input schema, permission check, timeout, and user-safe error. |
-| Canvas editor | `components/editor/*`, `lib/editor/*` | Live preview, layers, filters, text, crop, resize. Client-side operations need no server call. |
-| Filters | `lib/filters/*` | WebGL shaders applied from parameters returned by the agent. |
-| Pose coach | `lib/pose/*`, `workers/pose.worker.ts` | MediaPipe landmarks in a Web Worker. Produces tips locally. Frames never leave the device. |
-| 3D | `components/viewer3d/*` | Depth parallax (2.5D) and GLB viewer. |
-| Jobs | `server/jobs/*` | Create background jobs for AI generation and 3D. Track status and progress. |
-| Storage | `server/storage/*` | Validate uploads, re-encode images, write version files, issue signed URLs. |
-| Usage and quotas | `server/usage/*` | Record model calls and cost. Enforce per-user limits. |
+| Auth | `frontend/src/app/login`, `frontend/src/app/auth`, `frontend/src/lib/supabase/*`, `frontend/src/proxy.ts` | Sign-in with Google, GitHub, and email. Session cookies. Route protection in the proxy (Next 16's middleware), plus server checks. |
+| Chat and history | `frontend/src/app/(app)`, `frontend/src/components/app/sidebar.tsx` | List, rename, soft-delete chats. Show transcripts under each image. |
+| Voice input | `frontend/src/lib/voice/*` (planned) | Wake word detection in the browser. Stream audio to STT with a short-lived token. |
+| Voice pipeline | `backend/agent/*` (planned, Python) | Normalize, route, parse, validate, confirm, execute, respond (see section 3). |
+| Tools | `backend/agent/tools/*` (planned) | One module per action. Each has an input schema, permission check, timeout, and user-safe error. |
+| Canvas editor | `frontend/src/components/editor/*`, `frontend/src/lib/editor/*` (planned) | Live preview, layers, filters, text, crop, resize. Client-side operations need no server call. |
+| Filters | `frontend/src/lib/filters/*` (planned) | WebGL shaders applied from parameters returned by the agent. |
+| Pose coach | `frontend/src/lib/pose/*`, `frontend/src/workers/pose.worker.ts` (planned) | MediaPipe landmarks in a Web Worker. Produces tips locally. Frames never leave the device. |
+| 3D | `frontend/src/components/viewer3d/*` (planned) | Depth parallax (2.5D) and GLB viewer. |
+| Jobs | `frontend/src/app/api/jobs` (create, poll), `backend/jobs/*` (worker, sweeper) (planned) | Create background jobs for AI generation and 3D. Track status and progress. |
+| Storage | `frontend/src/app/api/upload`, `frontend/src/lib/image-type.ts` | Validate uploads, re-encode images, write version files, issue signed URLs. |
+| Usage and quotas | `backend/usage/*` (planned) | Record model calls and cost. Enforce per-user limits. |
 
 ## 3. Voice pipeline
 
@@ -113,20 +113,21 @@ worker ─► claims job ─► calls provider (fal.ai, Gemini, rembg) ─► wr
 ## 8. Folder structure
 
 ```
-app/                  Next.js routes (auth, app, api)
-components/           UI components (editor, sidebar, viewer3d, voice)
-lib/                  Shared client code (supabase, voice, filters, pose)
-workers/              Web Workers (pose)
-server/
-  agent/              LangGraph graph, tools, schemas
-  jobs/               Job creation, worker, sweeper
-  storage/            Upload validation, version files, signed URLs
-  usage/              Quotas and cost logging
-supabase/
-  migrations/         Versioned SQL migrations (only source of schema changes)
+frontend/             Next.js app (npm workspace)
+  src/app/            routes: login, auth/callback, (app) pages, api/*
+  src/components/     UI: brand, app (sidebar, upload); later editor, viewer3d, voice
+  src/lib/            shared code: supabase clients, helpers; later voice, filters, pose
+  src/workers/        Web Workers (pose), planned
+  src/proxy.ts        session refresh and sign-in redirect (Next 16 "proxy", formerly middleware)
+backend/              Python FastAPI + LangGraph service (uv), planned
+  agent/              graph, tools, schemas
+  jobs/               job worker and sweeper
+  usage/              quotas and cost logging
+database/
+  migrations/         versioned SQL migrations (only source of schema changes)
   tests/              RLS and policy tests
-tests/                Unit, integration, e2e
-docs/ or root         ARCHITECTURE.md, DATABASE.md, SECURITY.md, API.md, DEPLOYMENT.md
+package.json          root npm workspace; `npm run dev|build|typecheck|lint|test`
+ARCHITECTURE.md, DATABASE.md, SECURITY.md, API.md, DEPLOYMENT.md at the root
 ```
 
 ## 9. MVP shortcuts and what changes for production
@@ -146,4 +147,6 @@ docs/ or root         ARCHITECTURE.md, DATABASE.md, SECURITY.md, API.md, DEPLOYM
 - **Client-side edits where possible**: faster response and less server cost.
 - **Versioned, immutable images**: makes undo, redo, and audit simple.
 - **Server-side keys and tokens**: the browser never sees a provider key.
+- **Python agent service in `backend/`** (2026-11-30): the LangGraph agent runs in FastAPI. The browser still talks only to Next.js route handlers, which call the backend.
+- **Approved dependencies** (2026-11-30): frontend `@supabase/ssr`, `@supabase/supabase-js`, `sharp`; backend `fastapi`, `uvicorn`, `pydantic-settings`, `httpx`, dev `pytest`.
 - **MediaPipe in the browser**: privacy and cost. Camera frames stay on the device.

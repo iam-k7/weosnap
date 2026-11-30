@@ -1,0 +1,8 @@
+# Upload only what the frontend build needs. Secrets and other services never leave this machine.
+.env*
+!.env.example
+backend/
+database/
+.claude/
+**/node_modules
+**/.next

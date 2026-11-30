@@ -20,7 +20,7 @@
 
 ## Stack (do not change without asking)
 - Frontend: Next.js (App Router, TypeScript), Tailwind CSS, Framer Motion, Konva, react-three-fiber.
-- Backend: Next.js route handlers. Use a separate FastAPI service only if I ask for it.
+- Backend: Next.js route handlers (in `frontend/`) for auth, upload and the API the browser calls. The LangGraph agent runs as a Python FastAPI service in `backend/` (decided 2026-11-30).
 - Agent: LangGraph, one agent with a fixed set of tools. Do not add CrewAI or multiple agents.
 - Data and auth: Supabase (Postgres, Auth, Storage) with row-level security on every table.
 - Speech: Wispr Flow streaming for STT when a key is set, Deepgram Nova-3 as fallback, Deepgram Aura-2 for TTS.
@@ -29,12 +29,19 @@
 - Pose: MediaPipe Pose Landmarker in a Web Worker. Camera frames never leave the browser.
 - 3D: Meshy or Hi3D through fal.ai, run as background jobs.
 
+## Layout
+- `frontend/`: Next.js app (npm workspace). Routes in `src/app`, UI in `src/components`, shared code in `src/lib`, auth gate in `src/proxy.ts`.
+- `backend/`: Python FastAPI + LangGraph agent service (uv, `pyproject.toml`).
+- `database/`: `migrations/` (applied in filename order) and `tests/` (RLS tests that roll themselves back).
+- Root `package.json` runs the frontend scripts, so the commands below work from the repo root.
+- Next.js 16: read `frontend/AGENTS.md` and the docs in `node_modules/next/dist/docs/` before using Next APIs. Cache Components is on, so anything that reads cookies, params or searchParams must sit inside `<Suspense>`, and `export const runtime` is not allowed. `middleware` is now `proxy.ts`.
+
 ## Commands
 - Install: `npm ci`
 - Dev server: `npm run dev`
 - Typecheck: `npm run typecheck`
 - Lint: `npm run lint`
-- Unit and integration tests: `npm test`
+- Unit and integration tests: `npm test` (frontend), `npm run test:backend` (backend, via uv)
 - Database and RLS tests: `npm run test:db`
 - End-to-end tests: `npm run test:e2e`
 - Secret scan: `npm run secrets:scan`
@@ -43,8 +50,8 @@
 If a command in this file does not exist in package.json, create the script and tell me.
 
 ## Database rules
-- Schema changes go only in `supabase/migrations/` as new numbered SQL files. Never edit an applied migration. Add a new one.
-- Every new user-owned table needs `user_id`, RLS enabled, policies for owner-only access, and an RLS test in `supabase/tests/`.
+- Schema changes go only in `database/migrations/` as new numbered SQL files. Never edit an applied migration. Add a new one.
+- Every new user-owned table needs `user_id`, RLS enabled, policies for owner-only access, and an RLS test in `database/tests/`.
 - Use composite foreign keys (for example `(project_id, user_id)`) so rows cannot link to another user's data.
 - Jobs and usage_events are written only by the server with the service role.
 - Use soft delete (`deleted_at`) for chats and projects. Do not hard-delete user content outside the account-deletion job.
