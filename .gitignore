@@ -8,3 +8,17 @@ wheels/
 
 # Virtual environments
 .venv
+
+# Node (npm workspaces hoist node_modules to the root)
+node_modules/
+.next/
+
+# Env files: only .env.example is committed
+.env*
+!.env.example
+
+# Claude Code worktrees
+.claude/worktrees/
+
+.vercel
+.env*
