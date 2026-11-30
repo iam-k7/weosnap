@@ -3,7 +3,7 @@ name = "weosnap-backend"
 version = "0.1.0"
 description = "WeoSnap voice agent service (FastAPI; LangGraph from phase 2)."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.162.5",
     "httpx>=0.29.0",

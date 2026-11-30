@@ -2,37 +2,74 @@
 
 ## What runs where
 
-| Part | Host | Status |
-|---|---|---|
-| Frontend (`frontend/`, Next.js) | Vercel project `weosnap`, Root Directory `frontend` | Live: https://weosnap.vercel.app |
-| Backend (`backend/`, FastAPI) | Not deployed yet (skeleton only) | Runs locally |
-| Database, Auth, Storage | Supabase project `weosnap` (ap-south-1) | Live |
+| Part | Vercel project | Linked from | Live URL |
+|---|---|---|---|
+| Frontend (`frontend/`, Next.js) | `weosnap` (Root Directory `frontend`) | repo root (`.vercel/`) | https://weosnap.vercel.app |
+| Backend (`backend/`, FastAPI, Python 3.12) | `weosnap-backend` | `backend/` (`backend/.vercel/`) | https://weosnap-backend.vercel.app |
+| Database, Auth, Storage | Supabase project `weosnap` (ap-south-1) | | |
 
-## Frontend on Vercel
+`.vercel/` folders are git-ignored. `.vercelignore` (root and `backend/`) keeps `.env*`, `.venv`, `node_modules`
+and other local files out of every upload.
 
-The repo folder is linked to the Vercel project (`.vercel/`, git-ignored). `.vercelignore` keeps env files,
-`backend/`, `database/` and `.claude/` out of every upload. Vercel installs from the root lockfile (npm workspaces)
-and builds `frontend/`.
+## Deploy from the command line
 
-Deploy from the repo root:
+One-time: install and sign in to the Vercel CLI.
 
 ```
+npm i -g vercel
+vercel login
+```
+
+### Frontend
+
+```
+cd D:\weosnap
+vercel deploy            # preview (protected by Vercel login)
+vercel deploy --prod     # production -> weosnap.vercel.app
+```
+
+### Backend
+
+```
+cd D:\weosnapackend
 vercel deploy            # preview
-vercel deploy --prod     # production (weosnap.vercel.app)
+vercel deploy --prod     # production -> weosnap-backend.vercel.app
 ```
 
-The first deployment of a project without a Git connection became production automatically.
-To deploy on every push instead, run `vercel git connect` (GitHub repo `iam-k7/weosnap`).
+Check it: `https://weosnap-backend.vercel.app/health` returns `{"status":"ok"}`; `/v1/me` without a token returns 401.
+Preview URLs need `vercel curl /health --deployment <preview-url>` because of deployment protection.
 
-### Environment variables (Vercel → Project → Settings → Environment Variables)
+### First-time setup (already done for these projects)
 
-| Variable | Environments | Notes |
+```
+# frontend: project with Root Directory "frontend", linked at the repo root
+vercel link --yes --project weosnap
+# backend: separate project, linked inside backend/
+cd backend
+vercel link --yes --project weosnap-backend
+```
+
+The backend runs on Python 3.12 (`backend/.python-version`); Vercel has no 3.10 runtime.
+Vercel finds `app` in `backend/app/main.py` and installs from `pyproject.toml` / `uv.lock`.
+
+### Environment variables
+
+Add with `vercel env add NAME production` (run in the folder linked to that project; the value is read from the prompt
+or stdin). List with `vercel env ls`. A change takes effect on the next deploy.
+
+| Project | Variable | Set |
 |---|---|---|
-| `NEXT_PUBLIC_SUPABASE_URL` | Preview, Production | public |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Preview, Production | public; RLS protects data |
-| `AGENT_API_URL` | Preview, Production | add once the backend is deployed |
+| weosnap | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | yes (Preview, Production) |
+| weosnap | `AGENT_API_URL` = `https://weosnap-backend.vercel.app` | yes (Preview, Production) |
+| weosnap-backend | `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` | yes (Preview, Production) |
+| weosnap-backend | `SUPABASE_SECRET_KEY`, `GEMINI_API_KEY`, `DEEPGRAM_*`, model names, `REMBG_URL`, `MONTHLY_COST_CAP_USD` | not yet: add each when the feature that uses it ships |
 
-Provider keys (Gemini, Deepgram, Wispr, fal, service role) never go on the frontend project. They belong to the backend.
+Provider keys never go on the frontend project.
+
+### Auto-deploy on push (optional)
+
+The code is on GitHub (`iam-k7/weosnap`). To deploy on every push instead of from the CLI, connect each project in
+Vercel → Project → Settings → Git. For `weosnap-backend`, also set Root Directory to `backend` there.
 
 ### Supabase settings for the deployed URL (dashboard, manual)
 
@@ -41,21 +78,15 @@ Provider keys (Gemini, Deepgram, Wispr, fal, service role) never go on the front
 3. Auth → Providers: enable Google and GitHub; their OAuth apps must list
    `https://jdekstnrqsdhfsacvdtm.supabase.co/auth/v1/callback` as the callback URL.
 
-Without step 1-2, confirmation emails and OAuth sign-ins return to localhost instead of the live site.
-Email + password sign-in works without them.
-
-## Backend (local for now)
+## Backend locally
 
 ```
 cd backend
-cp .env.example .env     # fill in SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY at least
+cp .env.example .env     # fill in values
 uv sync
 uv run uvicorn app.main:app --reload --port 8000
 uv run pytest
 ```
-
-When it has real endpoints (phase 2), deploy it as its own service (a second Vercel project with Root Directory
-`backend`, or a container host), set its env vars there, and point the frontend's `AGENT_API_URL` at it.
 
 ## Database
 

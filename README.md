@@ -1,6 +1,6 @@
 # WeoSnap
 
-Edit and create photos with your voice. Live: https://weosnap.vercel.app
+Edit and create photos with your voice. Live: https://weosnap.vercel.app (API: https://weosnap-backend.vercel.app/health)
 
 Product spec: [PROMPT.md](PROMPT.md). Design docs: [ARCHITECTURE.md](ARCHITECTURE.md), [DATABASE.md](DATABASE.md), [SECURITY.md](SECURITY.md).
 
@@ -16,7 +16,7 @@ frontend/                   Next.js 16 app (TypeScript, App Router, Tailwind v4,
   src/components/app/       Sidebar, UploadDropzone, ThemeToggle
   src/components/brand/     WeoMark (animated logo), Wordmark, wave geometry + tests
   src/lib/                  Supabase server client, helpers + tests
-backend/                    Python FastAPI service: /health, Supabase token check, tests (agent arrives in phase 2)
+backend/                    Python 3.12 FastAPI service: /health, Supabase token check, tests (agent arrives in phase 2)
 database/
   migrations/               schema, row-level security, storage bucket + policies (applied in order)
   tests/rls_isolation.sql   two-user data isolation test (rolls itself back)

@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { safeNext } from "@/lib/safe-next";
+import { passwordProblem } from "@/lib/password";
 
 const PROVIDERS = ["google", "github"] as const;
 
@@ -23,7 +24,14 @@ function readCredentials(form: FormData, mode: "signin" | "signup") {
   const email = form.get("email")?.toString().trim() ?? "";
   const password = form.get("password")?.toString() ?? "";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) fail("Enter a valid email address.");
-  if (password.length < 8 || password.length > 72) fail("Password must be 8–72 characters.");
+  // Sign-in only checks length, so accounts created before the stricter rule can still sign in.
+  const problem =
+    mode === "signup"
+      ? passwordProblem(password)
+      : password.length < 8 || password.length > 72
+        ? "Password must be 8–72 characters."
+        : null;
+  if (problem) fail(problem);
   return { next, email, password };
 }
 

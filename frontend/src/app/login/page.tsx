@@ -5,6 +5,7 @@ import { WeoMark } from "@/components/brand/weo-mark";
 import { Wordmark } from "@/components/brand/wordmark";
 import { getUser } from "@/lib/supabase/server";
 import { safeNext } from "@/lib/safe-next";
+import { PASSWORD_HINT } from "@/lib/password";
 import { signIn, signInWithProvider, signUp } from "./actions";
 
 export const metadata: Metadata = { title: "Sign in · WeoSnap" };
@@ -109,7 +110,7 @@ async function LoginForms({ searchParams }: Pick<PageProps<"/login">, "searchPar
             <input name="email" type="email" autoComplete="email" required className={field} />
           </label>
           <label className="grid gap-1.5 text-sm font-medium">
-            Password{signup && <span className="font-normal text-muted"> (at least 8 characters)</span>}
+            Password{signup && <span className="font-normal text-muted"> ({PASSWORD_HINT})</span>}
             <input
               name="password"
               type="password"

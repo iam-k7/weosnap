@@ -1,0 +1,8 @@
+# Upload only the service code. Secrets and local tooling never leave this machine.
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+.pytest_cache/
+tests/

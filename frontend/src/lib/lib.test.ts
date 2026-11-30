@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { sniffImageType } from "./image-type.ts";
 import { groupByDay } from "./group-by-day.ts";
 import { safeNext } from "./safe-next.ts";
+import { passwordProblem } from "./password.ts";
 
 const bytes = (...v: (number | string)[]) =>
   Uint8Array.from(v.flatMap((x) => (typeof x === "string" ? [...x].map((c) => c.charCodeAt(0)) : [x])));
@@ -34,4 +35,13 @@ test("groupByDay labels today, yesterday, then dates", () => {
     ["Yesterday", 1],
     [new Date(2026, 10, 20).toLocaleDateString(undefined, { month: "short", day: "numeric" }), 1],
   ]);
+});
+
+test("passwordProblem requires 8+ chars with upper, lower and a digit", () => {
+  assert.equal(passwordProblem("Weosnap2026"), null);
+  assert.match(passwordProblem("Ab1")!, /8–72/);
+  assert.match(passwordProblem("weosnap2026")!, /uppercase/);
+  assert.match(passwordProblem("WEOSNAP2026")!, /lowercase/);
+  assert.match(passwordProblem("WeoSnapPass")!, /digit/);
+  assert.match(passwordProblem("A1" + "a".repeat(71))!, /8–72/);
 });
