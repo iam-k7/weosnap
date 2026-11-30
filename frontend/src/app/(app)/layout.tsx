@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { Sidebar } from "@/components/app/sidebar";
+import { VoiceBar } from "@/components/voice/voice-bar";
 import { getUser } from "@/lib/supabase/server";
 
 export default function AppLayout({ children }: LayoutProps<"/">) {
@@ -9,7 +10,8 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
       <Suspense fallback={<aside aria-hidden className="hidden w-72 shrink-0 border-r border-border bg-surface md:block" />}>
         <SidebarWithHistory />
       </Suspense>
-      <main className="flex-1 overflow-y-auto pt-14 md:pt-0">{children}</main>
+      <main className="flex-1 overflow-y-auto pt-14 pb-28 md:pt-0">{children}</main>
+      <VoiceBar />
     </div>
   );
 }

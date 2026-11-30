@@ -10,11 +10,14 @@ class Settings(BaseSettings):
 
     supabase_url: str
     supabase_publishable_key: str
-    # Later phases; optional until the code that needs them exists.
     supabase_secret_key: str | None = None
+    # Voice (phase 2). Routes that need a missing key answer 503 instead of failing at startup.
     gemini_api_key: str | None = None
     intent_model: str | None = None
     intent_fallback_model: str | None = None
+    deepgram_api_key: str | None = None
+    deepgram_stt_model: str = "nova-3"
+    deepgram_tts_model: str = "aura-2-thalia-en"
 
 
 @lru_cache

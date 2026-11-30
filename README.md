@@ -16,7 +16,7 @@ frontend/                   Next.js 16 app (TypeScript, App Router, Tailwind v4,
   src/components/app/       Sidebar, UploadDropzone, ThemeToggle
   src/components/brand/     WeoMark (animated logo), Wordmark, wave geometry + tests
   src/lib/                  Supabase server client, helpers + tests
-backend/                    Python 3.12 FastAPI service: /health, Supabase token check, tests (agent arrives in phase 2)
+backend/                    Python 3.12 FastAPI: voice pipeline (/v1/command), Deepgram token + TTS, Supabase token check, tests
 database/
   migrations/               schema, row-level security, storage bucket + policies (applied in order)
   tests/rls_isolation.sql   two-user data isolation test (rolls itself back)
@@ -65,8 +65,9 @@ Names only live in `frontend/.env.example` and `backend/.env.example`. Real valu
 
 ## Real APIs vs mocks
 
-- Real: Supabase Auth, Postgres, Storage.
-- Not built yet (no mocks either): voice, STT/TTS, LLM, image editing, 3D.
+- Real: Supabase Auth, Postgres, Storage; Deepgram Nova-3 (live STT) and Aura-2 (TTS); Gemini (intent parsing).
+- Not built yet (no mocks either): wake word, image editing, filters, pose coach, 3D. Edit commands are understood
+  and answered "coming soon".
 
 ## Brand
 
@@ -87,4 +88,17 @@ Names only live in `frontend/.env.example` and `backend/.env.example`. Real valu
   light/dark toggle, mobile drawer. Google and GitHub sign-in need provider setup in Supabase.
 - Schema aligned with DATABASE.md (2026-11-30): soft delete, messages, jobs, usage_events, `project-images` bucket.
 - Open: the 30-day purge job for soft-deleted rows and files, and the `test:db`, `test:e2e` and `secrets:scan` scripts.
-- Next: phase 2 (voice command pipeline with text fallback).
+- Phase 2 (first slice, done): push-to-talk mic with live transcript, typed fallback, the 8-stage pipeline
+  (rules first, Gemini only when needed, strict validation, confirmation for destructive or unsure commands),
+  spoken replies with barge-in, transcripts saved per chat, and a Debug view with each stage's timing.
+  Voice can run: new photo, dark/light mode, rename chat, delete chat (asks first), help, yes/no.
+- Open in phase 2: "Hey Weo" wake word (library choice and license), LangGraph, rate limits, transcript editing.
+
+### Try voice locally
+
+1. `backend/.env` needs `DEEPGRAM_API_KEY` (a key with the **Member** role, so it can mint browser tokens),
+   `GEMINI_API_KEY`, `INTENT_MODEL` and `INTENT_FALLBACK_MODEL`.
+2. `frontend/.env.local` needs `AGENT_API_URL=http://localhost:8000`.
+3. Start both: `npm run dev` and `uv run --directory backend uvicorn app.main:app --port 8000`.
+4. Open http://localhost:3000, tap the mic, and say "dark mode", "naya photo", or "is chat ka naam Goa trip kar do".
+   The keyboard button switches to typing.

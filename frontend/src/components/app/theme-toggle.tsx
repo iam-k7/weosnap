@@ -9,16 +9,18 @@ const subscribe = (cb: () => void) => {
 };
 const isDark = () => document.documentElement.classList.contains("dark");
 
+/** Apply and remember the theme (also used by voice commands). */
+export function setTheme(mode: "dark" | "light") {
+  document.documentElement.classList.toggle("dark", mode === "dark");
+  try {
+    localStorage.theme = mode;
+  } catch {}
+}
+
 export function ThemeToggle({ className = "" }: { className?: string }) {
   const dark = useSyncExternalStore(subscribe, isDark, () => false);
-  const toggle = () => {
-    document.documentElement.classList.toggle("dark", !dark);
-    try {
-      localStorage.theme = dark ? "light" : "dark";
-    } catch {}
-  };
   return (
-    <button onClick={toggle} aria-pressed={dark} className={className}>
+    <button onClick={() => setTheme(dark ? "light" : "dark")} aria-pressed={dark} className={className}>
       {dark ? "Light mode" : "Dark mode"}
     </button>
   );
